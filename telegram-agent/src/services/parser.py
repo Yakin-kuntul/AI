@@ -80,6 +80,40 @@ def _apply_period(hour: int, period: Optional[str]) -> int:
     return hour
 
 
+# Trailing filler particles that users tend to drop at the end of a phrase.
+# Stripping them lets the end-anchored matchers still succeed on inputs like
+# "panggil ibu dalam 2 jam nanti" or "besok jam 5 sore banget".
+_TRAILING_FILLER = {
+    "nanti",
+    "banget",
+    "bgt",
+    "ya",
+    "yaa",
+    "dong",
+    "deh",
+    "kok",
+    "sih",
+}
+
+_FILLER_RE = re.compile(
+    r"(?:\s+(?:"
+    + "|".join(re.escape(w) for w in _TRAILING_FILLER)
+    + r"))+\s*[.!?]*\s*$",
+    re.IGNORECASE,
+)
+
+
+def _strip_trailing_filler(text: str) -> str:
+    """Remove one or more trailing filler particles from ``text``."""
+    # Iterate in case a user chains particles (e.g. "... ya dong").
+    prev = None
+    current = text
+    while prev != current:
+        prev = current
+        current = _FILLER_RE.sub("", current).rstrip(" .,;!?")
+    return current
+
+
 def _clean(text: str) -> str:
     # Collapse runs of whitespace and trim.
     return re.sub(r"\s+", " ", text).strip(" \t\n.,;")
@@ -158,7 +192,11 @@ def _parse_hour_minute(
         hour = _apply_period(hour, period)
     elif id_period:
         mapped = _ID_PERIODS.get(id_period.lower())
-        if mapped == "pm" and 1 <= hour <= 11:
+        # "siang" spans roughly 11:00-14:00 in Indonesian usage; at hour 11
+        # it still means the late morning hour, not 23:00.
+        if id_period.lower() == "siang" and hour == 11:
+            pass  # keep 11:00 as-is
+        elif mapped == "pm" and 1 <= hour <= 11:
             hour += 12
         elif mapped == "am" and hour == 12:
             hour = 0
@@ -303,6 +341,12 @@ def parse_task_input(
     if not cleaned:
         return "", None
 
+    # Strip common trailing filler particles so end-anchored matchers fire on
+    # inputs like "panggil ibu dalam 2 jam nanti" or "besok jam 5 sore banget".
+    search_text = _strip_trailing_filler(cleaned)
+    if not search_text:
+        return cleaned, None
+
     # Try matchers in order - the first match wins.
     matchers = (
         _match_iso_datetime,
@@ -313,9 +357,9 @@ def parse_task_input(
     )
     for matcher in matchers:
         if matcher is _match_iso_datetime:
-            result = matcher(cleaned, local_tz)  # type: ignore[arg-type]
+            result = matcher(search_text, local_tz)  # type: ignore[arg-type]
         else:
-            result = matcher(cleaned, reference)  # type: ignore[arg-type]
+            result = matcher(search_text, reference)  # type: ignore[arg-type]
         if result is None:
             continue
         description, due_local = result

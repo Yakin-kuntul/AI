@@ -50,6 +50,7 @@ Variabel yang tersedia di `.env`:
 | `OPENAI_API_KEY` | ya | - | API key OpenAI. |
 | `OPENAI_MODEL` | tidak | `gpt-4o-mini` | Model chat completions yang dipakai. |
 | `DATABASE_PATH` | tidak | `tasks.db` | Lokasi file SQLite. |
+| `DEFAULT_TIMEZONE` | tidak | `Asia/Jakarta` | Zona waktu IANA untuk parser waktu dan format pengingat. |
 
 ## Menjalankan bot
 

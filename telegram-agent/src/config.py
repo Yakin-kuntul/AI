@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
     from dotenv import load_dotenv
@@ -41,6 +42,7 @@ _load_env_best_effort()
 
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 DEFAULT_DATABASE_PATH = "tasks.db"
+DEFAULT_TIMEZONE = "Asia/Jakarta"
 
 
 @dataclass(frozen=True)
@@ -51,13 +53,16 @@ class Config:
     openai_api_key: str
     openai_model: str = DEFAULT_OPENAI_MODEL
     database_path: str = DEFAULT_DATABASE_PATH
+    timezone_name: str = DEFAULT_TIMEZONE
+    timezone: ZoneInfo = ZoneInfo(DEFAULT_TIMEZONE)
 
 
 def get_config() -> Config:
     """Read required environment variables and return a populated :class:`Config`.
 
     Raises:
-        RuntimeError: if ``TELEGRAM_BOT_TOKEN`` or ``OPENAI_API_KEY`` is missing.
+        RuntimeError: if ``TELEGRAM_BOT_TOKEN`` or ``OPENAI_API_KEY`` is missing,
+            or if ``DEFAULT_TIMEZONE`` names an unknown IANA zone.
     """
     telegram_bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     openai_api_key = os.environ.get("OPENAI_API_KEY", "").strip()
@@ -80,9 +85,22 @@ def get_config() -> Config:
     openai_model = os.environ.get("OPENAI_MODEL", "").strip() or DEFAULT_OPENAI_MODEL
     database_path = os.environ.get("DATABASE_PATH", "").strip() or DEFAULT_DATABASE_PATH
 
+    timezone_name = (
+        os.environ.get("DEFAULT_TIMEZONE", "").strip() or DEFAULT_TIMEZONE
+    )
+    try:
+        tz = ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError as exc:
+        raise RuntimeError(
+            f"DEFAULT_TIMEZONE='{timezone_name}' is not a valid IANA timezone. "
+            "Use something like 'Asia/Jakarta' or 'UTC'."
+        ) from exc
+
     return Config(
         telegram_bot_token=telegram_bot_token,
         openai_api_key=openai_api_key,
         openai_model=openai_model,
         database_path=database_path,
+        timezone_name=timezone_name,
+        timezone=tz,
     )

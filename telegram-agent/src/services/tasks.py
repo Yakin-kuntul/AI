@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional
+from typing import AsyncIterator, Optional
 
 import aiosqlite
 
 from ..db import init_db
 
 _ISO_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+# Block waiting for a writer for up to 5 s before raising SQLITE_BUSY.
+# Paired with WAL journal mode (enabled inside ``init_db``), this removes
+# virtually all lock contention between the scheduler tick and user commands.
+_BUSY_TIMEOUT_MS = 5000
 
 
 def _to_iso(dt: Optional[datetime]) -> Optional[str]:
@@ -72,6 +77,24 @@ class TaskService:
         """Ensure the schema exists. Safe to call more than once."""
         await init_db(self.db_path)
 
+    # --------------------------------------------------------------- connect
+
+    @asynccontextmanager
+    async def _connect(
+        self, *, row_factory: bool = False
+    ) -> AsyncIterator[aiosqlite.Connection]:
+        """Open a connection with WAL-friendly pragmas applied.
+
+        WAL mode is persisted in the database file by ``init_db`` so we do
+        not need to re-issue it here, but ``busy_timeout`` is a
+        per-connection pragma so every new connection must set it.
+        """
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
+            if row_factory:
+                db.row_factory = aiosqlite.Row
+            yield db
+
     # ------------------------------------------------------------------ CRUD
 
     async def add_task(
@@ -80,7 +103,7 @@ class TaskService:
         description: str,
         due_at: Optional[datetime],
     ) -> int:
-        async with aiosqlite.connect(self.db_path) as db:
+        async with self._connect() as db:
             cursor = await db.execute(
                 "INSERT INTO tasks (user_id, description, due_at) VALUES (?, ?, ?)",
                 (user_id, description, _to_iso(due_at)),
@@ -105,15 +128,13 @@ class TaskService:
             query += " AND status = 'pending'"
         query += " ORDER BY (due_at IS NULL), due_at ASC, id ASC"
 
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
+        async with self._connect(row_factory=True) as db:
             async with db.execute(query, params) as cursor:
                 rows = await cursor.fetchall()
         return [_row_to_task(row) for row in rows]
 
     async def get_task(self, task_id: int, user_id: int) -> Optional[Task]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
+        async with self._connect(row_factory=True) as db:
             async with db.execute(
                 "SELECT id, user_id, description, due_at, status, created_at,"
                 " reminded_at FROM tasks WHERE id = ? AND user_id = ?",
@@ -125,7 +146,7 @@ class TaskService:
         return _row_to_task(row)
 
     async def mark_done(self, task_id: int, user_id: int) -> bool:
-        async with aiosqlite.connect(self.db_path) as db:
+        async with self._connect() as db:
             cursor = await db.execute(
                 "UPDATE tasks SET status = 'done'"
                 " WHERE id = ? AND user_id = ? AND status = 'pending'",
@@ -137,7 +158,7 @@ class TaskService:
         return changed > 0
 
     async def delete_task(self, task_id: int, user_id: int) -> bool:
-        async with aiosqlite.connect(self.db_path) as db:
+        async with self._connect() as db:
             cursor = await db.execute(
                 "DELETE FROM tasks WHERE id = ? AND user_id = ?",
                 (task_id, user_id),
@@ -151,8 +172,7 @@ class TaskService:
 
     async def list_due_tasks(self, before: datetime) -> list[Task]:
         """Return pending tasks that are due at/before ``before`` and not yet reminded."""
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
+        async with self._connect(row_factory=True) as db:
             async with db.execute(
                 "SELECT id, user_id, description, due_at, status, created_at,"
                 " reminded_at FROM tasks"
@@ -168,7 +188,7 @@ class TaskService:
 
     async def mark_reminded(self, task_id: int) -> None:
         timestamp = _to_iso(datetime.now(tz=timezone.utc))
-        async with aiosqlite.connect(self.db_path) as db:
+        async with self._connect() as db:
             await db.execute(
                 "UPDATE tasks SET reminded_at = ? WHERE id = ?",
                 (timestamp, task_id),

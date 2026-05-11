@@ -110,3 +110,59 @@ def test_non_utc_timezone_is_converted_to_utc() -> None:
     assert description == "beli kopi"
     # Tomorrow 17:00 Jakarta = tomorrow 10:00 UTC.
     assert due == datetime(2025, 6, 5, 10, 0, tzinfo=timezone.utc)
+
+
+def test_number_in_description_is_not_a_false_duration() -> None:
+    # "beli 2 apel" looks superficially like "<n> <unit>" but "apel" is not a
+    # time unit, and there is no "in/dalam/lagi" marker, so it must fall
+    # through to the plain-text branch with no due time.
+    description, due = parse_task_input(
+        "beli 2 apel", now=NOW, tz=timezone.utc
+    )
+    assert description == "beli 2 apel"
+    assert due is None
+
+
+def test_weekday_without_hour_falls_back_to_no_due() -> None:
+    # "hari senin" names a weekday but gives no hour, so the matcher should
+    # decline and the whole phrase survives as the description.
+    description, due = parse_task_input(
+        "beli kopi hari senin", now=NOW, tz=timezone.utc
+    )
+    assert description == "beli kopi hari senin"
+    assert due is None
+
+
+def test_jam_11_siang_stays_at_11() -> None:
+    # In Indonesian "siang" covers roughly 11:00-14:00, so "jam 11 siang"
+    # means 11:00 local, not 23:00.  NOW is 10:00 so 11:00 today is still
+    # in the future and the matcher keeps it on the same date.
+    description, due = parse_task_input(
+        "rapat jam 11 siang", now=NOW, tz=timezone.utc
+    )
+    assert description == "rapat"
+    assert due == datetime(2025, 6, 4, 11, 0, tzinfo=timezone.utc)
+
+
+def test_trailing_filler_is_stripped_for_duration() -> None:
+    description, due = parse_task_input(
+        "panggil ibu dalam 2 jam nanti", now=NOW, tz=timezone.utc
+    )
+    assert description == "panggil ibu"
+    assert due == NOW + timedelta(hours=2)
+
+
+def test_trailing_filler_is_stripped_for_besok() -> None:
+    description, due = parse_task_input(
+        "beli kopi besok jam 5 sore banget", now=NOW, tz=timezone.utc
+    )
+    assert description == "beli kopi"
+    assert due == datetime(2025, 6, 5, 17, 0, tzinfo=timezone.utc)
+
+
+def test_chained_trailing_fillers_are_stripped() -> None:
+    description, due = parse_task_input(
+        "panggil ibu dalam 2 jam ya dong", now=NOW, tz=timezone.utc
+    )
+    assert description == "panggil ibu"
+    assert due == NOW + timedelta(hours=2)

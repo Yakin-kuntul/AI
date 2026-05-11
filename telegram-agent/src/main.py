@@ -58,10 +58,9 @@ async def on_startup(application: Application) -> None:
     async def send_reminder(user_id: int, task: Task) -> None:
         text = f"Pengingat: {task.description}"
         if task.due_at is not None:
-            text += (
-                "\nJatuh tempo: "
-                + task.due_at.strftime("%Y-%m-%d %H:%M UTC")
-            )
+            local = task.due_at.astimezone(config.timezone)
+            zone_label = local.tzname() or "UTC"
+            text += "\nJatuh tempo: " + local.strftime("%Y-%m-%d %H:%M ") + zone_label
         await application.bot.send_message(chat_id=user_id, text=text)
 
     scheduler = ReminderScheduler(task_service, send_reminder)

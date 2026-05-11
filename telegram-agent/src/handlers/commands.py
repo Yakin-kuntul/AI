@@ -6,12 +6,13 @@ from ``context.application.bot_data``, and replies in Indonesian.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from typing import Optional
 
 from telegram import Update
 from telegram.ext import ContextTypes
 
+from ..config import Config
 from ..services.ai import AIService
 from ..services.parser import parse_task_input
 from ..services.tasks import Task, TaskService
@@ -48,14 +49,27 @@ def _get_ai_service(context: ContextTypes.DEFAULT_TYPE) -> AIService:
     return service
 
 
-def _format_due(due_at: Optional[datetime]) -> str:
-    """Format a UTC ``due_at`` into a short human-friendly Indonesian string."""
+def _get_timezone(context: ContextTypes.DEFAULT_TYPE) -> tzinfo:
+    """Return the configured display/parsing timezone, falling back to UTC."""
+    config: Optional[Config] = context.application.bot_data.get("config")
+    if config is not None and config.timezone is not None:
+        return config.timezone
+    return timezone.utc
+
+
+def _format_due(due_at: Optional[datetime], tz: tzinfo) -> str:
+    """Format a UTC ``due_at`` into a short human-friendly Indonesian string.
+
+    Renders in ``tz`` (defaulting to UTC) and appends the zone's short name
+    so users see e.g. ``2025-06-05 17:00 WIB`` instead of 17:00 UTC.
+    """
     if due_at is None:
         return "tanpa jatuh tempo"
     if due_at.tzinfo is None:
         due_at = due_at.replace(tzinfo=timezone.utc)
-    # Show in UTC with an explicit marker so users know the timezone.
-    return due_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    local = due_at.astimezone(tz)
+    zone_label = local.tzname() or "UTC"
+    return local.strftime("%Y-%m-%d %H:%M ") + zone_label
 
 
 async def _reply(update: Update, text: str) -> None:
@@ -98,8 +112,9 @@ async def addtask_handler(
         )
         return
 
+    tz = _get_timezone(context)
     description, due_at = parse_task_input(
-        raw, now=datetime.now(timezone.utc)
+        raw, now=datetime.now(tz), tz=tz
     )
     if not description:
         await _reply(
@@ -115,7 +130,7 @@ async def addtask_handler(
     if due_at is not None:
         message = (
             f"Task #{task_id} tersimpan: {description}\n"
-            f"Jatuh tempo: {_format_due(due_at)}"
+            f"Jatuh tempo: {_format_due(due_at, tz)}"
         )
     else:
         message = f"Task #{task_id} tersimpan: {description}"
@@ -136,11 +151,12 @@ async def listtasks_handler(
         await _reply(update, "Belum ada task.")
         return
 
+    tz = _get_timezone(context)
     lines = ["Daftar task kamu:"]
     for index, task in enumerate(tasks, start=1):
         lines.append(
             f"{index}. [#{task.id}] {task.description} "
-            f"(jatuh tempo: {_format_due(task.due_at)})"
+            f"(jatuh tempo: {_format_due(task.due_at, tz)})"
         )
     await _reply(update, "\n".join(lines))
 

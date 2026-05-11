@@ -88,14 +88,26 @@ class AIService:
     # ---------------------------------------------------------------- helpers
 
     def _trim(self, user_id: int) -> None:
-        """Keep at most ``max_history_per_user * 2`` messages for the user."""
+        """Keep at most ``max_history_per_user * 2`` messages for the user.
+
+        The trim always removes an even number of messages from the head so
+        the surviving history keeps the ``user / assistant / user / ...``
+        ordering.  Without the round-to-two step an earlier odd trim can
+        drift the boundary and leave an ``assistant`` entry at ``history[0]``
+        on subsequent requests, which weakens the model's grounding.
+        """
         limit = self._max_history * 2
         history = self._history.get(user_id)
         if history is None:
             return
-        if len(history) > limit:
-            # Keep the most recent ``limit`` messages.
-            del history[: len(history) - limit]
+        overflow = len(history) - limit
+        if overflow <= 0:
+            return
+        # Round overflow up to the next even number so we cut user/assistant
+        # pairs instead of splitting one.
+        if overflow % 2 == 1:
+            overflow += 1
+        del history[:overflow]
 
 
 __all__ = ["AIService", "SYSTEM_PROMPT", "FRIENDLY_ERROR"]
