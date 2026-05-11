@@ -60,8 +60,8 @@ def _get_timezone(context: ContextTypes.DEFAULT_TYPE) -> tzinfo:
 def _format_due(due_at: Optional[datetime], tz: tzinfo) -> str:
     """Format a UTC ``due_at`` into a short human-friendly Indonesian string.
 
-    Renders in ``tz`` (defaulting to UTC) and appends the zone's short name
-    so users see e.g. ``2025-06-05 17:00 WIB`` instead of 17:00 UTC.
+    Renders in the given ``tz`` and appends the zone's short name so users
+    see e.g. ``2025-06-05 17:00 WIB`` instead of 17:00 UTC.
     """
     if due_at is None:
         return "tanpa jatuh tempo"

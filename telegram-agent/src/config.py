@@ -9,7 +9,7 @@ having a fully populated ``.env``.  Required keys are only enforced when
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -54,7 +54,9 @@ class Config:
     openai_model: str = DEFAULT_OPENAI_MODEL
     database_path: str = DEFAULT_DATABASE_PATH
     timezone_name: str = DEFAULT_TIMEZONE
-    timezone: ZoneInfo = ZoneInfo(DEFAULT_TIMEZONE)
+    timezone: ZoneInfo = field(
+        default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE)
+    )
 
 
 def get_config() -> Config:
