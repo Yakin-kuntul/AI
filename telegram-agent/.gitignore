@@ -1,0 +1,27 @@
+# Environment and secrets
+.env
+
+# Virtual environments
+.venv/
+venv/
+
+# Python artifacts
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Test / coverage caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Packaging / build outputs
+dist/
+build/
+*.egg-info/
